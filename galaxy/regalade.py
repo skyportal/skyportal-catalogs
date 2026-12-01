@@ -27,5 +27,10 @@ def map_chunk(rows):
     }
 
 
+def rank(rows):
+    """REGALADE can give one name to several nearby sources; keep the closest match."""
+    return numeric(rows["match_offset"])
+
+
 if __name__ == "__main__":
-    run_cli("REGALADE", map_chunk)
+    run_cli("REGALADE", map_chunk, rank)

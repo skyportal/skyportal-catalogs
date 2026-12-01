@@ -105,6 +105,11 @@ semi-major axis. Missing values become empty CSV fields. Both recipes preserve
 negative redshifts and omit rows with invalid names, coordinates, distances,
 or distance and redshift uncertainties.
 
+SkyPortal requires each name to appear once in a Galaxy catalog, so both recipes
+write one row per name. REGALADE sometimes gives one name to several nearby
+sources, and its recipe keeps the row with the smallest `match_offset`. Rows
+without a `match_offset` rank last, and the first row in the file wins a tie.
+
 From a SkyPortal checkout with [PR #7438](https://github.com/skyportal/skyportal/pull/7438)
 applied, run its operator CLI with your instance's database configuration.
 The import creates the named catalog and refuses a name that already exists.

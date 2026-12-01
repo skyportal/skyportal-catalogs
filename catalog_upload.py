@@ -15,7 +15,7 @@ from urllib.request import urlopen
 
 from _catalog_upload import CatalogUpload, file_manifest
 from galaxy import ned_lvs, regalade
-from galaxy._fits import write_catalog
+from galaxy._fits import repeats_note, write_catalog
 from simbad import export as simbad_export
 
 REGALADE_URL = (
@@ -24,10 +24,10 @@ REGALADE_URL = (
 )
 NED_LVS_URL = "https://ned.ipac.caltech.edu/NED::LVS/fits/Current/"
 GALAXIES = {
-    "regalade": ("REGALADE", REGALADE_URL, regalade.map_chunk),
-    "ned-lvs": ("NEDLVS", NED_LVS_URL, ned_lvs.map_chunk),
+    "regalade": ("REGALADE", REGALADE_URL, regalade.map_chunk, regalade.rank),
+    "ned-lvs": ("NEDLVS", NED_LVS_URL, ned_lvs.map_chunk, None),
 }
-PREPARATION_VERSION = 1
+PREPARATION_VERSION = 2
 BUFFER_SIZE = 4 * 1024 * 1024
 
 
@@ -97,13 +97,17 @@ def input_key(path):
 
 
 def prepare_galaxy(args):
-    catalog, default_source, map_chunk = GALAXIES[args.kind]
+    catalog, default_source, map_chunk, rank = GALAXIES[args.kind]
     source = local_input(args.catalog_fits or default_source, args.cache_dir, args.kind)
     output = args.cache_dir / f"{args.kind}-{input_key(source)}.csv.gz"
     if not output.is_file():
         print(f"Preparing {catalog} CSV", flush=True)
-        count = write_catalog(source, output, map_chunk, 100_000, compress=True)
-        print(f"Prepared {count:,} {catalog} galaxies", flush=True)
+        count, dropped = write_catalog(
+            source, output, map_chunk, 100_000, compress=True, rank=rank
+        )
+        print(
+            f"Prepared {count:,} {catalog} galaxies{repeats_note(dropped)}", flush=True
+        )
     return {"kind": "galaxy", "catalog_name": args.catalog_name or catalog}, {
         "galaxies": output
     }
