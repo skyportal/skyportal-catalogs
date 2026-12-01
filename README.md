@@ -107,7 +107,7 @@ or distance and redshift uncertainties.
 
 From a SkyPortal checkout with [PR #7438](https://github.com/skyportal/skyportal/pull/7438)
 applied, run its operator CLI with your instance's database configuration.
-The import appends rows to the named catalog.
+The import creates the named catalog and refuses a name that already exists.
 
 ```sh
 python -m tools.import_galaxies --catalog-name REGALADE --input /path/to/regalade.csv
@@ -158,5 +158,6 @@ gzip-compressed CSV.
 
 Downloads and prepared files are cached under `data/uploads` by default.
 Keep the same cache and rerun the same command to resume a partial upload or
-check an import that is still loading. Use a fresh `--cache-dir` to fetch a
-new NED-LVS release. Use an uncompressed FITS source for either Galaxy recipe.
+check an import that is still loading. Use a fresh `--cache-dir` and a new
+`--catalog-name` to load a new NED-LVS release. Use an uncompressed FITS source
+for either Galaxy recipe.
