@@ -161,3 +161,53 @@ Keep the same cache and rerun the same command to resume a partial upload or
 check an import that is still loading. Use a fresh `--cache-dir` and a new
 `--catalog-name` to load a new NED-LVS release. Use an uncompressed FITS source
 for either Galaxy recipe.
+
+## ALMA and Roman archive downloads
+
+These scripts pull archive data for comparing Roman imaging with ALMA. A sources CSV
+has the columns `name`, `ra` and `dec`, with positions in degrees. Every script writes a
+manifest next to its downloads and skips files already on disk, so rerunning a command
+resumes it.
+
+[The ALMA continuum script](alma/continuum.py) finds public ALMA pointings in one project, near
+the sources, or both. With `--sources` it keeps only pointings whose field of view holds a
+source. It downloads each pointing's pipeline continuum image (`*.cont.I.tt0.pbcor.fits`,
+else `*.cont.I.pbcor.fits`) and lists the pointings in `continuum.csv`. The ALMA pipeline
+images only some of the pointings in large projects, and the manifest leaves the file blank
+for the others.
+
+```sh
+python -m alma.continuum --project 2019.1.01813.S --sources sources.csv \
+  --output-dir data/alma/continuum/soda
+```
+
+[The ALMA line script](alma/lines.py) downloads small cutouts of spectral-line cubes, which
+avoids fetching whole cubes. It keeps public cube pointings that hold a source and whose
+`frequency_support` covers a requested line at `--vlsr`. It then reads the header of each of
+their pipeline cubes to find the spectral window with the line. ALMA's
+[SODA service](https://almascience.nrao.edu/soda/sync) cuts each such cube to `--radius`
+arcsec around each source and `--half-width` km/s around the line. `cubes.csv` caches the
+cube list so a rerun skips the header reads, and `cutouts.csv` lists the cutouts. For the
+Orion example below, 136 cubes that total 249 GB give 3.8 GB of cutouts.
+
+```sh
+python -m alma.lines --sources sources.csv --line "12CO 2-1" --line "12CO 3-2" \
+  --vlsr 10 --output-dir data/alma/lines/orion
+```
+
+[The Roman footprint script](roman/footprints.py) saves the detector outline of every public
+Roman WFI L2 exposure from MAST's CAOM TAP service, leaving out dark, grism and prism
+exposures. `roman.footprints.on_detector` then tells which positions land on a detector, optionally
+for chosen programs. MAST marks complete TAP results with `QUERY_STATUS=OVERFLOW` as well, so
+`_http.tap` treats a result as truncated only when it fills `MAXREC`.
+
+```sh
+python -m roman.footprints --output data/roman/l2_footprints.ecsv
+```
+
+```python
+from roman import footprints
+
+table = footprints.load("data/roman/l2_footprints.ecsv")
+hit = footprints.on_detector(ra, dec, table, programs=["1083"])
+```
