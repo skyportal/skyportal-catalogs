@@ -7,13 +7,14 @@ The plan holds one JSON object per line:
 
     {"key": "SODA 960", "name": "Roman-J053618.48-062038.7", "ra": 84.077, "dec": -6.344,
      "tiles": [{"label": "Roman F213", "file": "tiles/SODA_960_1.png"}],
-     "comment": "...", "annotation": {"origin": "...", "data": {...}},
+     "comment": "...", "comments": [{"text": "...", "attachment": "figs/co.png"}],
+     "annotation": {"origin": "...", "data": {...}},
      "photometry": {"instrument_id": 302, "origin": "...", "magsys": "ab", "mjd": [...],
                     "flux": [...], "fluxerr": [...], "filter": [...], "zp": [...]}}
 
-Every field after dec is optional, and tile files resolve relative to the plan. Each entry
-joins the nearest existing source within --radius arcsec, or else creates a source named
-`name`. Sources created by this plan are never joined, so a companion closer than the radius
+Every field after dec is optional, and tile and attachment files resolve relative to the plan.
+Each entry joins the nearest existing source within --radius arcsec, or else creates a source
+named `name`; an entry with "obj_id" joins that source and needs no name or position. Sources created by this plan are never joined, so a companion closer than the radius
 gets its own source. A source already in the group keeps its tiles. The log records each step
 by key, so rerunning the command resumes where it stopped and skips entries already done.
 """
@@ -169,6 +170,9 @@ def post(
         obj = state.get("obj_id")
         if obj:
             had = state.get("had", False)
+        elif entry.get("obj_id"):
+            obj = entry["obj_id"]
+            had = obj in in_group
         else:
             near = [
                 i
@@ -232,13 +236,18 @@ def post(
                 )
             state["tiles"] = True
             save()
-        if entry.get("comment") and not state.get("comment"):
-            client.request(
-                "POST",
-                f"/api/sources/{path}/comments",
-                {"text": entry["comment"], "group_ids": [group_id]},
-            )
-            state["comment"] = True
+        notes = [{"text": entry["comment"]}] if entry.get("comment") else []
+        notes += entry.get("comments") or []
+        posted = state.get("comments", int(bool(state.get("comment"))))
+        for note in notes[posted:]:
+            payload = {"text": note["text"], "group_ids": [group_id]}
+            if note.get("attachment"):
+                file = Path(base_dir) / note["attachment"]
+                body = base64.b64encode(file.read_bytes()).decode()
+                payload["attachment"] = {"body": body, "name": file.name}
+            client.request("POST", f"/api/sources/{path}/comments", payload)
+            posted += 1
+            state["comments"] = posted
             save()
         a = entry.get("annotation")
         if a and not state.get("annotation"):

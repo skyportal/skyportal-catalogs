@@ -157,6 +157,23 @@ class PostTest(TestCase):
         self.run_post(limit=1)
         self.assertEqual(json.loads(self.log.read_text()).keys(), {"new"})
 
+    def test_obj_id_entry_posts_comments_with_attachments_once(self):
+        plan = [
+            {
+                "key": "note",
+                "obj_id": "known-in-group",
+                "comments": [{"text": "a"}, {"text": "b", "attachment": "t.png"}],
+            }
+        ]
+        post(self.client, plan, 118, self.log, base_dir=self.root)
+        post(self.client, plan, 118, self.log, base_dir=self.root)
+        posts = self.server.calls
+        self.assertEqual(
+            [p for p, _ in posts], ["/api/sources/known-in-group/comments"] * 2
+        )
+        self.assertNotIn("attachment", posts[0][1])
+        self.assertEqual(posts[1][1]["attachment"], {"body": "cG5n", "name": "t.png"})
+
     def test_rejects_plain_http_off_loopback(self):
         with self.assertRaises(ValueError):
             SkyPortal("http://skyportal.example.org", "test")
