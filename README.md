@@ -211,3 +211,22 @@ from roman import footprints
 table = footprints.load("data/roman/l2_footprints.ecsv")
 hit = footprints.on_detector(ra, dec, table, programs=["1083"])
 ```
+
+## Post sources to a group
+
+[The source poster](sources/post.py) adds sources to a SkyPortal group from a plan file with
+one JSON object per line. An entry gives `key`, `name`, `ra` and `dec`, and optionally cutout
+tiles (PNG files posted as labelled `cutout` thumbnails), a comment, an annotation and
+photometry, all shared with the group. The poster joins the nearest existing source within
+`--radius` arcsec, or creates one named `name`. Sources the plan itself created are never
+joined, so close companions each get their own source. A source already in the group keeps its
+tiles. The log records each step by `key`, so rerunning the command resumes a partial run, and
+server errors are retried for about half an hour. Run it with `--dry-run` first to see which
+entries join existing sources.
+
+```sh
+SKYPORTAL_TOKEN=... python -m sources.post plan.jsonl --base-url https://skyportal.example.org \
+  --group-id 118 --dry-run
+```
+
+The module docstring shows the plan format.
