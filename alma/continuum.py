@@ -12,7 +12,6 @@ import csv
 from pathlib import Path
 
 from alma import archive
-import _http
 
 
 def read_sources(path):
@@ -88,7 +87,7 @@ def main():
         if url:
             jobs.append((url, args.output_dir / row["file"]))
     with ThreadPoolExecutor(args.workers) as pool:
-        list(pool.map(lambda job: _http.download(*job, check=archive.is_fits), jobs))
+        list(pool.map(lambda job: archive.download(*job, check=archive.is_fits), jobs))
 
     with open(args.output_dir / "continuum.csv", "w", newline="") as stream:
         fields = [

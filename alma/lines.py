@@ -16,7 +16,6 @@ import re
 
 from alma import archive
 from alma.continuum import read_sources
-import _http
 
 
 def pointings(sources, lines, vlsr):
@@ -168,7 +167,7 @@ def main():
 
     def fetch(job):
         try:
-            return _http.download(
+            return archive.download(
                 archive.SODA, job["path"], params=job["params"], check=archive.is_fits
             )
         except Exception as error:  # a rerun retries what failed

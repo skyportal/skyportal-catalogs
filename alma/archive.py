@@ -1,7 +1,14 @@
-"""ALMA science archive access: ObsCore queries, DataLink product lists and SODA cutouts."""
+"""ALMA science archive access: ObsCore queries, DataLink product lists and SODA cutouts.
 
+Every request to an ALMA mirror goes through mirrored(), which moves on to the next mirror
+when one is down and starts later requests from the mirror that last answered.
+"""
+
+from http.client import HTTPException
 import io
 import re
+import threading
+from urllib.error import HTTPError, URLError
 
 import numpy as np
 from astropy import units as u
@@ -11,9 +18,15 @@ from astropy.io.votable import parse, parse_single_table
 
 import _http
 
-TAP = "https://almascience.nrao.edu/tap/sync"
-DATALINK = "https://almascience.nrao.edu/datalink/sync"
-SODA = "https://almascience.nrao.edu/soda/sync"
+MIRRORS = [
+    "https://almascience.nrao.edu",
+    "https://almascience.eso.org",
+    "https://almascience.nao.ac.jp",
+]
+TAP = f"{MIRRORS[0]}/tap/sync"
+DATALINK = f"{MIRRORS[0]}/datalink/sync"
+SODA = f"{MIRRORS[0]}/soda/sync"
+_mirror_lock = threading.Lock()
 C_KMS = 299792.458
 # Rest frequencies in GHz (CDMS).
 LINES = {
@@ -31,8 +44,51 @@ CONTINUUM_SUFFIXES = (".cont.I.tt0.pbcor.fits", ".cont.I.pbcor.fits")
 CUBE_SUFFIX = ".cube.I.pbcor.fits"
 
 
+def unavailable(error):
+    """Whether an error says the mirror is down, as opposed to the request being wrong."""
+    if isinstance(error, HTTPError):
+        return error.code == 404 or error.code >= 500
+    return isinstance(error, (URLError, HTTPException, OSError))
+
+
+def mirrored(action, url):
+    """action(url) on each ALMA mirror in turn, starting from the one that last answered.
+
+    A 404, a server error or a failed connection moves on to the next mirror; any other
+    error is raised. A URL on another host goes to action as given.
+    """
+    with _mirror_lock:
+        order = list(MIRRORS)
+    head = next((m for m in order if url.startswith(m + "/")), None)
+    if head is None:
+        return action(url)
+    path = url[len(head) :]
+    for i, mirror in enumerate(order):
+        try:
+            result = action(mirror + path)
+        except Exception as error:
+            if not unavailable(error) or i == len(order) - 1:
+                raise
+            print(f"{mirror} unavailable ({error}); trying {order[i + 1]}", flush=True)
+            continue
+        if i:
+            with _mirror_lock:
+                MIRRORS.remove(mirror)
+                MIRRORS.insert(0, mirror)
+        return result
+
+
+def get(url, params=None):
+    return mirrored(lambda u: _http.get(u, params), url)
+
+
+def download(url, path, **kwargs):
+    return mirrored(lambda u: _http.download(u, path, **kwargs), url)
+
+
 def obscore(where, columns=POINTING_COLUMNS):
-    return _http.tap(TAP, f"SELECT {columns} FROM ivoa.obscore WHERE {where}")
+    adql = f"SELECT {columns} FROM ivoa.obscore WHERE {where}"
+    return mirrored(lambda u: _http.tap(u, adql), TAP)
 
 
 def box_clause(ra, dec, pad=0.1):
@@ -79,7 +135,7 @@ def products(member_ous_uid):
     DataLink answers for the MOUS with one service descriptor per product tarball; each of
     those lists the files inside it.
     """
-    top = parse(io.BytesIO(_http.get(DATALINK, {"ID": member_ous_uid})))
+    top = parse(io.BytesIO(get(DATALINK, {"ID": member_ous_uid})))
     files = []
     for resource in top.resources:
         if resource.type != "meta":
@@ -87,7 +143,7 @@ def products(member_ous_uid):
         url = next((p.value for p in resource.params if p.name == "accessURL"), "")
         if "_of_" not in str(url):
             continue
-        table = parse_single_table(io.BytesIO(_http.get(url))).to_table()
+        table = parse_single_table(io.BytesIO(get(url))).to_table()
         sizes = np.ma.filled(np.ma.asarray(table["content_length"], dtype=float), -1)
         files += [(str(a), int(n)) for a, n in zip(table["access_url"], sizes)]
     return files
@@ -109,7 +165,9 @@ def spectral_range(header):
 
 def remote_range(url):
     return spectral_range(
-        fits.Header.fromstring(_http.fits_header(url).decode("ascii", "replace"))
+        fits.Header.fromstring(
+            mirrored(_http.fits_header, url).decode("ascii", "replace")
+        )
     )
 
 

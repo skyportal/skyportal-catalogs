@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest import TestCase
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 from astropy.io import fits
@@ -87,6 +88,15 @@ class ArchiveHandler(BaseHTTPRequestHandler):
             self.send_error(404)
 
 
+class DownHandler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+    def do_GET(self):
+        self.server.hits += 1
+        self.send_error(self.server.code)
+
+
 class AlmaArchiveTest(TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), ArchiveHandler)
@@ -107,6 +117,35 @@ class AlmaArchiveTest(TestCase):
                 q["ID"][0].endswith("auxiliary.tar") for _, q in ArchiveHandler.requests
             )
         )
+
+    def down_mirror(self, code):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), DownHandler)
+        server.code, server.hits = code, 0
+        Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server, f"http://127.0.0.1:{server.server_port}"
+
+    def test_a_missing_mirror_hands_over_to_the_next(self):
+        down, base = self.down_mirror(404)
+        mirrors = [base, self.base]
+        with (
+            patch.object(archive, "MIRRORS", mirrors),
+            patch.object(archive, "DATALINK", f"{base}/datalink"),
+        ):
+            files = archive.products("uid://A001/X1/X2")
+            self.assertEqual([size for _, size in files], [2880, -1, 10])
+            self.assertEqual(mirrors, [self.base, base])
+            archive.get(f"{base}/files/cube.fits")
+        self.assertEqual(down.hits, 1)
+
+    def test_a_bad_request_stays_on_its_mirror(self):
+        down, base = self.down_mirror(400)
+        with patch.object(archive, "MIRRORS", [base, self.base]):
+            with self.assertRaises(HTTPError):
+                archive.get(f"{base}/soda")
+        self.assertEqual(down.hits, 1)
+        self.assertEqual(ArchiveHandler.requests, [])
 
     def test_target_names_match_obscore_after_normalizing(self):
         self.assertEqual(
