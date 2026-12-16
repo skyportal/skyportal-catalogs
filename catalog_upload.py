@@ -13,9 +13,11 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import urlopen
 
+import _http
 from _catalog_upload import CatalogUpload, file_manifest
 from galaxy import ned_lvs, regalade
 from galaxy._fits import write_catalog
+from points import csc
 from simbad import export as simbad_export
 
 REGALADE_URL = (
@@ -148,10 +150,27 @@ def prepare_simbad(args):
     return label, files
 
 
+def prepare_csc(args):
+    if args.points:
+        source = prepare_snapshot_file(args.points, args.cache_dir, "csc")
+    else:
+        source = args.cache_dir / f"csc-{csc.RELEASE}-{cache_key(args.tap)}.csv.gz"
+        cache_write(
+            source, lambda stream: csc.write_csv(csc.export(args.tap), stream, True)
+        )
+    label = {
+        "kind": "points",
+        "catalog_name": csc.CATALOG_NAME,
+        "release": csc.RELEASE,
+        "url": csc.URL,
+    }
+    return label, {"points": source}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="kind", required=True)
-    for name in (*GALAXIES, "simbad"):
+    for name in (*GALAXIES, "simbad", "csc"):
         command = commands.add_parser(name)
         command.add_argument("--base-url", required=True)
         command.add_argument("--cache-dir", type=Path, default=Path("data/uploads"))
@@ -162,6 +181,13 @@ def main():
             )
             command.add_argument(
                 "--catalog-name", help="Override the SkyPortal catalog name"
+            )
+        elif name == "csc":
+            command.add_argument(
+                "--points", help="Prepared CSC points CSV path or HTTPS URL"
+            )
+            command.add_argument(
+                "--tap", default=csc.TAP, help="CSC TAP sync endpoint to export from"
             )
         else:
             command.add_argument(
@@ -190,6 +216,8 @@ def main():
         portal = CatalogUpload(args.base_url, token)
         if args.kind in GALAXIES:
             manifest, files = prepare_galaxy(args)
+        elif args.kind == "csc":
+            manifest, files = prepare_csc(args)
         else:
             manifest, files = prepare_simbad(args)
         if args.group_ids:
@@ -206,6 +234,7 @@ def main():
         ValueError,
         KeyError,
         simbad_export.TapError,
+        _http.TapError,
     ) as error:
         parser.exit(1, f"{error}\n")
 

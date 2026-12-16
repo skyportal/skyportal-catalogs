@@ -162,6 +162,37 @@ check an import that is still loading. Use a fresh `--cache-dir` and a new
 `--catalog-name` to load a new NED-LVS release. Use an uncompressed FITS source
 for either Galaxy recipe.
 
+## Chandra Source Catalog
+
+[The CSC exporter](points/csc.py) fetches the **407,806** master sources of the
+[Chandra Source Catalog 2.1](https://cxc.cfa.harvard.edu/csc/) from its
+[TAP service](https://cda.cfa.harvard.edu/csc21tap/). The service returns at most
+100,000 rows per query, so the export fetches 10° slices of right ascension, splits
+any slice that fills that limit, and checks the total against the service's row
+count. It takes about two minutes.
+
+SkyPortal stores each source as a point with its name and position. The
+`object_type` is `X` for the 315,566 sources with a TRUE likelihood class and `X?`
+for the 92,240 MARGINAL ones, following SIMBAD's mark for candidates. The CSV also
+keeps the likelihood class and the 95% position error ellipse in arcseconds, which
+SkyPortal does not store. Their major radii have a median of 1.2″ and a 95th
+percentile of 6.9″, so compare a crossmatch's separation with them.
+
+```sh
+python -m points.csc --output data/csc/csc-2.1.csv.gz
+```
+
+The upload needs a SkyPortal deployment with point catalog uploads from
+[PR #7698](https://github.com/skyportal/skyportal/pull/7698) and a `SKYPORTAL_TOKEN`
+with **System admin** access. It loads release `2.1` of the catalog named
+`Chandra Source Catalog`, so a later CSC release becomes a new release of the same
+catalog. Pass `--points` to upload a prepared CSV instead of exporting again.
+
+```sh
+python -m catalog_upload csc --base-url https://fritz.science --group-id 1 \
+  --points data/csc/csc-2.1.csv.gz
+```
+
 ## ALMA and Roman archive downloads
 
 These scripts pull archive data for comparing Roman imaging with ALMA. A sources CSV

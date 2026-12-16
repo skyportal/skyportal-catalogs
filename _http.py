@@ -19,6 +19,10 @@ class TapError(Exception):
     """The TAP service reported an error or a truncated result."""
 
 
+class TapTruncated(TapError):
+    """The result filled MAXREC, so rows may be missing."""
+
+
 def request(url, params=None, data=None):
     if params:
         url = f"{url}?{urlencode(params)}"
@@ -73,7 +77,7 @@ def tap(url, adql, method="GET", maxrec=2_000_000, timeout=1800):
         raise TapError(f"{(error.content or '')[:300]} ({adql[:200]})")
     table = votable.get_first_table().to_table()
     if len(table) >= maxrec:
-        raise TapError(
+        raise TapTruncated(
             f"{len(table)} rows reach MAXREC; narrow the query ({adql[:200]})"
         )
     return table
