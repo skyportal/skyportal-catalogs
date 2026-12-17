@@ -214,11 +214,16 @@ def post(
             state["created"] = True
             created.add(obj)
         elif not had and not state.get("joined"):
-            client.request(
-                "POST",
-                "/api/source_groups",
-                {"objId": obj, "inviteGroupIds": [group_id]},
-            )
+            try:
+                client.request(
+                    "POST",
+                    "/api/source_groups",
+                    {"objId": obj, "inviteGroupIds": [group_id]},
+                )
+            except ValueError as error:
+                # another upload can save it to the group after in_group was read
+                if "already saved to group" not in str(error):
+                    raise
         state.update(obj_id=obj, had=had, joined=True)
         done[key] = state
         save()

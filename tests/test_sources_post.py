@@ -65,7 +65,17 @@ class FakeSkyPortal(BaseHTTPRequestHandler):
             }
             self.reply({"id": body["id"]})
         elif path == "/api/source_groups":
-            db[body["objId"]]["groups"] |= set(body["inviteGroupIds"])
+            groups = db[body["objId"]]["groups"]
+            if set(body["inviteGroupIds"]) <= groups:
+                message = (
+                    f"Source already saved to group w/ ID {body['inviteGroupIds'][0]}"
+                )
+                self.reply(
+                    code=400,
+                    raw=json.dumps({"status": "error", "message": message}).encode(),
+                )
+                return
+            groups |= set(body["inviteGroupIds"])
             self.reply({})
         else:
             self.reply({"id": len(self.server.calls)})
@@ -148,6 +158,14 @@ class PostTest(TestCase):
         phot = [b for p, b in self.server.calls if p == "/api/photometry"]
         self.assertEqual(len(phot), 5)  # one 502 page, then one per entry
         self.assertEqual(phot[-1]["group_ids"], [118])
+        self.assertTrue(all(s["complete"] for s in done.values()))
+
+    def test_source_saved_to_group_by_another_upload(self):
+        snapshot = self.client.group_sources(118)
+        self.server.db["known-elsewhere"]["groups"].add(118)
+        self.client.group_sources = lambda group_id: snapshot
+        done = self.run_post()
+        self.assertEqual(done["elsewhere"]["obj_id"], "known-elsewhere")
         self.assertTrue(all(s["complete"] for s in done.values()))
 
     def test_rerun_posts_nothing(self):
