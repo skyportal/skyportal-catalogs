@@ -10,13 +10,17 @@ The plan holds one JSON object per line:
      "comment": "...", "comments": [{"text": "...", "attachment": "figs/co.png"}],
      "annotation": {"origin": "...", "data": {...}},
      "photometry": {"instrument_id": 302, "origin": "...", "magsys": "ab", "mjd": [...],
-                    "flux": [...], "fluxerr": [...], "filter": [...], "zp": [...]}}
+                    "flux": [...], "fluxerr": [...], "filter": [...], "zp": [...]},
+     "spectra": [{"instrument_id": 302, "observed_at": "...", "wavelengths": [...],
+                  "fluxes": [...], "errors": [...], "units": "erg/s/cm/cm/AA", "label": "..."}],
+     "redshift": {"redshift": 1.29, "redshift_error": 0.0001, "redshift_origin": "DESI DR1"}}
 
 Every field after dec is optional, and tile and attachment files resolve relative to the plan.
 Each entry joins the nearest existing source within --radius arcsec, or else creates a source
 named `name`; an entry with "obj_id" joins that source and needs no name or position. Sources created by this plan are never joined, so a companion closer than the radius
 gets its own source. A source already in the group keeps its tiles. The log records each step
 by key, so rerunning the command resumes where it stopped and skips entries already done.
+The redshift is set only on sources the plan creates, so an existing source keeps its own.
 """
 
 import argparse
@@ -218,7 +222,8 @@ def post(
         state.update(obj_id=obj, had=had, joined=True)
         done[key] = state
         save()
-        path = quote(obj, safe="")
+        # "+" is literal in a path, and SkyPortal routes reject %2B
+        path = quote(obj, safe="+")
         if tiles and not had and not state.get("tiles"):
             for t in tiles:
                 data = base64.b64encode(
@@ -265,6 +270,19 @@ def post(
                 {**phot, "obj_id": obj, "group_ids": [group_id]},
             )
             state["photometry"] = True
+            save()
+        z = entry.get("redshift")
+        if z and state.get("created") and not state.get("redshift"):
+            client.request("PATCH", f"/api/sources/{path}", z)
+            state["redshift"] = True
+            save()
+        spectra = entry.get("spectra") or []
+        for spec in spectra[state.get("spectra", 0) :]:
+            client.request(
+                "POST", "/api/spectra", {**spec, "obj_id": obj, "group_ids": [group_id]}
+            )
+            state["spectra"] = state.get("spectra", 0) + 1
+            save()
         state["complete"] = True
         save()
     print(n, "processed")

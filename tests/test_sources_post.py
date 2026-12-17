@@ -41,6 +41,11 @@ class FakeSkyPortal(BaseHTTPRequestHandler):
         near = sorted((sep(s), i) for i, s in db.items() if sep(s) <= r)
         self.reply({"sources": [{"id": i} for _, i in near]})
 
+    def do_PATCH(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.calls.append((self.path, body))
+        self.reply({})
+
     def do_POST(self):
         if self.headers.get("Authorization") != "token test":
             self.reply(code=401)
@@ -173,6 +178,37 @@ class PostTest(TestCase):
         )
         self.assertNotIn("attachment", posts[0][1])
         self.assertEqual(posts[1][1]["attachment"], {"body": "cG5n", "name": "t.png"})
+
+    def test_spectra_post_once_and_redshift_only_on_created_sources(self):
+        spec = {"instrument_id": 302, "wavelengths": [1.0], "fluxes": [2.0]}
+        z = {"redshift": 1.29, "redshift_origin": "DESI DR1"}
+        plan = [
+            {
+                "key": "new",
+                "name": "S+z",
+                "ra": 40.0,
+                "dec": 0.0,
+                "redshift": z,
+                "spectra": [spec, spec],
+            },
+            {
+                "key": "old",
+                "obj_id": "known-in-group",
+                "redshift": z,
+                "spectra": [spec],
+            },
+        ]
+        post(self.client, plan, 118, self.log, base_dir=self.root)
+        post(self.client, plan, 118, self.log, base_dir=self.root)
+        calls = [(p, b) for p, b in self.server.calls if p != "/api/sources"]
+        self.assertEqual(
+            [p for p, _ in calls],
+            ["/api/sources/S+z", "/api/spectra", "/api/spectra", "/api/spectra"],
+        )
+        self.assertEqual(calls[0][1], z)
+        self.assertEqual(calls[1][1]["obj_id"], "S+z")
+        self.assertEqual(calls[3][1]["obj_id"], "known-in-group")
+        self.assertEqual(calls[3][1]["group_ids"], [118])
 
     def test_rejects_plain_http_off_loopback(self):
         with self.assertRaises(ValueError):
