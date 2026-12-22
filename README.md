@@ -216,7 +216,7 @@ python -m alma.continuum --project 2019.1.01813.S --sources sources.csv \
 avoids fetching whole cubes. It keeps public cube pointings that hold a source and whose
 `frequency_support` covers a requested line at `--vlsr`. It then reads the header of each of
 their pipeline cubes to find the spectral window with the line. ALMA's
-[SODA service](https://almascience.nrao.edu/soda/sync) cuts each such cube to `--radius`
+[SODA service](https://almascience.eso.org/soda/sync) cuts each such cube to `--radius`
 arcsec around each source and `--half-width` km/s around the line. `cubes.csv` caches the
 cube list so a rerun skips the header reads, and `cutouts.csv` lists the cutouts. For the
 Orion example below, 136 cubes that total 249 GB give 3.8 GB of cutouts.

@@ -18,10 +18,11 @@ from astropy.io.votable import parse, parse_single_table
 
 import _http
 
+# NRAO goes last: when it is offline its connections hang through every retry.
 MIRRORS = [
-    "https://almascience.nrao.edu",
     "https://almascience.eso.org",
     "https://almascience.nao.ac.jp",
+    "https://almascience.nrao.edu",
 ]
 TAP = f"{MIRRORS[0]}/tap/sync"
 DATALINK = f"{MIRRORS[0]}/datalink/sync"
